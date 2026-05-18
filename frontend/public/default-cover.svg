@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 400" width="800" height="400">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#e0e7ff"/>
+      <stop offset="100%" stop-color="#c7d2fe"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="400" fill="url(#bg)"/>
+  <g fill="#6366f1" opacity="0.35">
+    <circle cx="640" cy="90" r="60"/>
+    <circle cx="710" cy="160" r="35"/>
+  </g>
+  <g transform="translate(330,150)" fill="#4338ca" opacity="0.6">
+    <rect x="0" y="0" width="140" height="14" rx="4"/>
+    <rect x="0" y="28" width="110" height="10" rx="3"/>
+    <rect x="0" y="50" width="130" height="10" rx="3"/>
+    <rect x="0" y="72" width="90" height="10" rx="3"/>
+  </g>
+  <text x="400" y="280" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="22" fill="#4338ca" opacity="0.7" font-weight="600">Inkwell</text>
+</svg>

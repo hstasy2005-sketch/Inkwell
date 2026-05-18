@@ -1,15 +1,39 @@
+import { useEffect, useState } from 'react';
 import { useParams, Link, Navigate } from 'react-router-dom';
 import { ArrowLeft, Hash } from 'lucide-react';
-import { TAGS, POSTS } from '../data/mockData';
+import { getTag, getTagPosts } from '../api/tags';
 import { PostCard } from '../components/post/PostCard';
+import { ApiError } from '../api/client';
+import type { Post, Tag } from '../types';
 
 export function TagDetailPage() {
   const { slug } = useParams<{ slug: string }>();
-  const tag = TAGS.find(t => t.slug === slug);
+  const [tag, setTag] = useState<Tag | null>(null);
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
 
-  if (!tag) return <Navigate to="/tags" replace />;
+  useEffect(() => {
+    if (!slug) return;
+    setLoading(true);
+    setNotFound(false);
+    Promise.all([getTag(slug), getTagPosts(slug, 'latest', 1, 30)])
+      .then(([t, p]) => {
+        setTag(t);
+        setPosts(p.items);
+      })
+      .catch(err => {
+        if (err instanceof ApiError && err.status === 404) {
+          setNotFound(true);
+        }
+      })
+      .finally(() => setLoading(false));
+  }, [slug]);
 
-  const posts = POSTS.filter(p => p.tags.some(t => t.slug === slug));
+  if (notFound) return <Navigate to="/tags" replace />;
+  if (loading || !tag) {
+    return <div className="card p-8 text-center text-sm text-neutral-500">Загрузка...</div>;
+  }
 
   return (
     <div className="animate-fade-in">
@@ -30,7 +54,6 @@ export function TagDetailPage() {
             <h1 className="text-xl font-bold text-neutral-900">#{tag.name}</h1>
             <p className="text-sm text-neutral-500 mt-0.5">{tag.postsCount} публикаций</p>
           </div>
-          <button className="btn-primary">Подписаться</button>
         </div>
       </div>
 

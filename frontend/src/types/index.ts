@@ -8,6 +8,7 @@ export interface User {
   followingCount: number;
   postsCount: number;
   joinedAt: string;
+  isFollowing?: boolean;
 }
 
 export interface Tag {
@@ -56,4 +57,18 @@ export interface Notification {
   postSlug?: string;
   createdAt: string;
   isRead: boolean;
+}
+
+export interface Paginated<T> {
+  items: T[];
+  total: number;
+  page: number;
+  perPage: number;
+  pages: number;
+}
+
+export interface AuthResponse {
+  accessToken: string;
+  refreshToken: string;
+  user: User;
 }

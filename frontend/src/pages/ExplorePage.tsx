@@ -1,32 +1,35 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Search } from 'lucide-react';
-import { POSTS, TAGS, USERS } from '../data/mockData';
+import { Link } from 'react-router-dom';
 import { PostCard } from '../components/post/PostCard';
 import { TagChip } from '../components/ui/TagChip';
 import { Avatar } from '../components/ui/Avatar';
-import { Link } from 'react-router-dom';
+import { explore } from '../api/feed';
+import type { Post, Tag, User } from '../types';
 
 export function ExplorePage() {
   const [query, setQuery] = useState('');
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [tags, setTags] = useState<Tag[]>([]);
+  const [users, setUsers] = useState<User[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const filteredPosts = query
-    ? POSTS.filter(p =>
-        p.title.toLowerCase().includes(query.toLowerCase()) ||
-        p.excerpt.toLowerCase().includes(query.toLowerCase()) ||
-        p.tags.some(t => t.name.toLowerCase().includes(query.toLowerCase()))
-      )
-    : POSTS;
-
-  const filteredTags = query
-    ? TAGS.filter(t => t.name.toLowerCase().includes(query.toLowerCase()))
-    : [];
-
-  const filteredUsers = query
-    ? USERS.filter(u =>
-        u.displayName.toLowerCase().includes(query.toLowerCase()) ||
-        u.username.toLowerCase().includes(query.toLowerCase())
-      )
-    : [];
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setLoading(true);
+      setError(null);
+      explore(query.trim())
+        .then(res => {
+          setPosts(res.posts || []);
+          setTags(res.tags || []);
+          setUsers(res.users || []);
+        })
+        .catch(() => setError('Не удалось загрузить данные'))
+        .finally(() => setLoading(false));
+    }, 250);
+    return () => clearTimeout(t);
+  }, [query]);
 
   const hasQuery = query.trim().length > 0;
 
@@ -49,20 +52,24 @@ export function ExplorePage() {
         />
       </div>
 
-      {hasQuery && filteredTags.length > 0 && (
+      {error && (
+        <div className="card p-4 mb-4 text-sm text-red-600">{error}</div>
+      )}
+
+      {hasQuery && tags.length > 0 && (
         <div className="mb-5">
           <h2 className="text-sm font-semibold text-neutral-700 mb-2">Теги</h2>
           <div className="flex flex-wrap gap-2">
-            {filteredTags.map(tag => <TagChip key={tag.id} tag={tag} />)}
+            {tags.map(tag => <TagChip key={tag.id} tag={tag} />)}
           </div>
         </div>
       )}
 
-      {hasQuery && filteredUsers.length > 0 && (
+      {hasQuery && users.length > 0 && (
         <div className="mb-5">
           <h2 className="text-sm font-semibold text-neutral-700 mb-2">Авторы</h2>
           <div className="card divide-y divide-neutral-100">
-            {filteredUsers.map(user => (
+            {users.map(user => (
               <Link key={user.id} to={`/profile/${user.username}`} className="flex items-center justify-between p-4 hover:bg-neutral-50 transition-colors">
                 <Avatar user={user} size="sm" showName showUsername />
                 <span className="text-xs text-neutral-400">{user.postsCount} статей</span>
@@ -74,9 +81,11 @@ export function ExplorePage() {
 
       <div>
         <h2 className="text-sm font-semibold text-neutral-700 mb-3">
-          {hasQuery ? `Статьи · ${filteredPosts.length}` : 'Все статьи'}
+          {hasQuery ? `Статьи · ${posts.length}` : 'Все статьи'}
         </h2>
-        {filteredPosts.length === 0 ? (
+        {loading ? (
+          <div className="card p-8 text-center text-sm text-neutral-500">Загрузка...</div>
+        ) : posts.length === 0 ? (
           <div className="card p-12 text-center">
             <Search size={40} className="text-neutral-300 mx-auto mb-3" />
             <p className="text-neutral-500 font-medium">Ничего не найдено</p>
@@ -84,7 +93,7 @@ export function ExplorePage() {
           </div>
         ) : (
           <div className="space-y-3">
-            {filteredPosts.map(post => <PostCard key={post.id} post={post} />)}
+            {posts.map(post => <PostCard key={post.id} post={post} />)}
           </div>
         )}
       </div>

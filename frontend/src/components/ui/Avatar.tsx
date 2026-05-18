@@ -1,4 +1,5 @@
 import type { User } from '../../types';
+import { withAvatar, onAvatarError } from '../../utils/images';
 
 interface AvatarProps {
   user: User;
@@ -20,7 +21,8 @@ export function Avatar({ user, size = 'md', showName, showUsername, className = 
   if (!showName && !showUsername) {
     return (
       <img
-        src={user.avatar}
+        src={withAvatar(user.avatar)}
+        onError={onAvatarError}
         alt={user.displayName}
         className={`${sizes[size]} avatar ${className}`}
       />
@@ -29,7 +31,7 @@ export function Avatar({ user, size = 'md', showName, showUsername, className = 
 
   return (
     <div className={`flex items-center gap-2.5 ${className}`}>
-      <img src={user.avatar} alt={user.displayName} className={`${sizes[size]} avatar flex-shrink-0`} />
+      <img src={withAvatar(user.avatar)} onError={onAvatarError} alt={user.displayName} className={`${sizes[size]} avatar flex-shrink-0`} />
       <div className="min-w-0">
         {showName && (
           <p className="text-sm font-medium text-neutral-900 truncate leading-tight">{user.displayName}</p>

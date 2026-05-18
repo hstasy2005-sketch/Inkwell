@@ -1,33 +1,79 @@
-import { useState, useCallback } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useCreateBlockNote } from '@blocknote/react';
 import { BlockNoteView } from '@blocknote/mantine';
 import '@blocknote/core/fonts/inter.css';
 import '@blocknote/mantine/style.css';
 import { Save, Eye, X, Image, Plus, CircleAlert as AlertCircle } from 'lucide-react';
-import { TAGS, POSTS, CURRENT_USER } from '../data/mockData';
+import { useAuth } from '../contexts/AuthContext';
+import { listTags } from '../api/tags';
+import { createPost, getPost, updatePost } from '../api/posts';
+import { uploadImage } from '../api/uploads';
 import type { Tag } from '../types';
+import { withAvatar, onAvatarError } from '../utils/images';
 
 interface CreatePostPageProps {
   mode?: 'create' | 'edit';
 }
 
+type EditorBlocks = Parameters<typeof useCreateBlockNote>[0] extends { initialContent?: infer C } ? C : never;
+
 export function CreatePostPage({ mode = 'create' }: CreatePostPageProps) {
   const navigate = useNavigate();
   const { slug } = useParams<{ slug: string }>();
-  const existingPost = mode === 'edit' ? POSTS.find(p => p.slug === slug) : null;
+  const { user } = useAuth();
 
-  const [title, setTitle] = useState(existingPost?.title || '');
-  const [excerpt, setExcerpt] = useState(existingPost?.excerpt || '');
-  const [coverUrl, setCoverUrl] = useState(existingPost?.coverImage || '');
-  const [selectedTags, setSelectedTags] = useState<Tag[]>(existingPost?.tags || []);
+  const [title, setTitle] = useState('');
+  const [excerpt, setExcerpt] = useState('');
+  const [coverUrl, setCoverUrl] = useState('');
+  const [selectedTags, setSelectedTags] = useState<Tag[]>([]);
+  const [allTags, setAllTags] = useState<Tag[]>([]);
   const [tagDropdown, setTagDropdown] = useState(false);
   const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [initialContent, setInitialContent] = useState<EditorBlocks | undefined>(undefined);
+  const [loaded, setLoaded] = useState(mode === 'create');
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const editor = useCreateBlockNote(existingPost?.content ? { initialContent: existingPost.content as any } : {});
+  useEffect(() => {
+    listTags().then(setAllTags).catch(() => setAllTags([]));
+  }, []);
+
+  useEffect(() => {
+    if (mode === 'edit' && slug) {
+      getPost(slug)
+        .then(p => {
+          setTitle(p.title);
+          setExcerpt(p.excerpt);
+          setCoverUrl(p.coverImage || '');
+          setSelectedTags(p.tags);
+          if (Array.isArray(p.content) && p.content.length > 0) {
+            setInitialContent(p.content as EditorBlocks);
+          }
+        })
+        .catch(() => setServerError('Не удалось загрузить статью'))
+        .finally(() => setLoaded(true));
+    }
+  }, [mode, slug]);
+
+  const editor = useCreateBlockNote(
+    initialContent !== undefined
+      ? {
+          initialContent,
+          uploadFile: async (file: File) => {
+            const { url } = await uploadImage(file);
+            return url;
+          },
+        }
+      : {
+          uploadFile: async (file: File) => {
+            const { url } = await uploadImage(file);
+            return url;
+          },
+        }
+  );
 
   const toggleTag = (tag: Tag) => {
     setSelectedTags(prev =>
@@ -44,15 +90,49 @@ export function CreatePostPage({ mode = 'create' }: CreatePostPageProps) {
     return Object.keys(errs).length === 0;
   };
 
+  const handleCoverUpload = async (file: File) => {
+    setUploadingCover(true);
+    try {
+      const { url } = await uploadImage(file);
+      setCoverUrl(url);
+    } catch {
+      setServerError('Не удалось загрузить обложку');
+    } finally {
+      setUploadingCover(false);
+    }
+  };
+
   const handleSave = useCallback(async () => {
     if (!validate()) return;
     setSaving(true);
-    await new Promise(r => setTimeout(r, 800));
-    setSaving(false);
-    navigate('/');
-  }, [title, excerpt, selectedTags, navigate]);
+    setServerError(null);
+    try {
+      const payload = {
+        title: title.trim(),
+        excerpt: excerpt.trim(),
+        content: editor.document,
+        coverImage: coverUrl,
+        tagIds: selectedTags.map(t => t.id),
+      };
+      if (mode === 'edit' && slug) {
+        const updated = await updatePost(slug, payload);
+        navigate(`/post/${updated.slug}`);
+      } else {
+        const created = await createPost(payload);
+        navigate(`/post/${created.slug}`);
+      }
+    } catch (err) {
+      setServerError(err instanceof Error ? err.message : 'Ошибка сохранения');
+    } finally {
+      setSaving(false);
+    }
+  }, [title, excerpt, selectedTags, coverUrl, editor, mode, slug, navigate]);
 
   const wordCount = title.split(/\s+/).filter(Boolean).length + excerpt.split(/\s+/).filter(Boolean).length;
+
+  if (!loaded) {
+    return <div className="card p-8 text-center text-sm text-neutral-500">Загрузка...</div>;
+  }
 
   return (
     <div className="max-w-4xl mx-auto animate-fade-in">
@@ -84,13 +164,6 @@ export function CreatePostPage({ mode = 'create' }: CreatePostPageProps) {
           <button
             onClick={handleSave}
             disabled={saving}
-            className="btn-secondary h-8 px-3 text-xs"
-          >
-            Черновик
-          </button>
-          <button
-            onClick={handleSave}
-            disabled={saving}
             className="btn-primary h-8 px-4 text-xs"
           >
             {saving ? (
@@ -107,6 +180,12 @@ export function CreatePostPage({ mode = 'create' }: CreatePostPageProps) {
           </button>
         </div>
       </div>
+
+      {serverError && (
+        <div className="card p-3 mb-4 text-sm text-red-600 flex items-center gap-2">
+          <AlertCircle size={14} /> {serverError}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <div className="lg:col-span-2 space-y-4">
@@ -126,13 +205,21 @@ export function CreatePostPage({ mode = 'create' }: CreatePostPageProps) {
             ) : (
               <div className="h-48 bg-gradient-to-br from-neutral-100 to-neutral-50 flex flex-col items-center justify-center gap-2 border-b border-neutral-100">
                 <Image size={32} className="text-neutral-300" />
-                <p className="text-sm text-neutral-400 font-medium">Добавьте обложку</p>
-                <input
-                  type="url"
-                  placeholder="URL изображения..."
-                  className="input-field w-64 text-xs mt-1 h-8"
-                  onBlur={e => setCoverUrl(e.target.value)}
-                />
+                <p className="text-sm text-neutral-400 font-medium">
+                  {uploadingCover ? 'Загрузка...' : 'Загрузите обложку'}
+                </p>
+                <label className="btn-secondary h-8 px-3 text-xs cursor-pointer">
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={e => {
+                      const f = e.target.files?.[0];
+                      if (f) handleCoverUpload(f);
+                    }}
+                  />
+                  Выбрать файл
+                </label>
               </div>
             )}
           </div>
@@ -190,7 +277,7 @@ export function CreatePostPage({ mode = 'create' }: CreatePostPageProps) {
                 </h1>
                 <p className="text-neutral-500 mb-4 text-sm">{excerpt || 'Краткое описание...'}</p>
                 <div className="border-t border-neutral-100 pt-4 text-neutral-700 leading-relaxed text-sm">
-                  Предпросмотр контента из редактора...
+                  Откройте статью после публикации, чтобы увидеть финальный вид.
                 </div>
               </div>
             </div>
@@ -198,16 +285,18 @@ export function CreatePostPage({ mode = 'create' }: CreatePostPageProps) {
         </div>
 
         <div className="space-y-4">
-          <div className="card p-4">
-            <h3 className="text-xs font-semibold text-neutral-500 uppercase tracking-wider mb-3">Автор</h3>
-            <div className="flex items-center gap-2.5">
-              <img src={CURRENT_USER.avatar} alt={CURRENT_USER.displayName} className="w-9 h-9 rounded-full object-cover" />
-              <div>
-                <p className="text-sm font-medium text-neutral-900">{CURRENT_USER.displayName}</p>
-                <p className="text-xs text-neutral-400">@{CURRENT_USER.username}</p>
+          {user && (
+            <div className="card p-4">
+              <h3 className="text-xs font-semibold text-neutral-500 uppercase tracking-wider mb-3">Автор</h3>
+              <div className="flex items-center gap-2.5">
+                <img src={withAvatar(user.avatar)} onError={onAvatarError} alt={user.displayName} className="w-9 h-9 rounded-full object-cover bg-neutral-100" />
+                <div>
+                  <p className="text-sm font-medium text-neutral-900">{user.displayName}</p>
+                  <p className="text-xs text-neutral-400">@{user.username}</p>
+                </div>
               </div>
             </div>
-          </div>
+          )}
 
           <div className="card p-4">
             <h3 className="text-xs font-semibold text-neutral-500 uppercase tracking-wider mb-3">Теги</h3>
@@ -239,10 +328,10 @@ export function CreatePostPage({ mode = 'create' }: CreatePostPageProps) {
               </button>
               {tagDropdown && (
                 <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-neutral-200 rounded-xl shadow-elevated z-10 p-2 max-h-48 overflow-y-auto animate-fade-in">
-                  {TAGS.filter(t => !selectedTags.find(s => s.id === t.id)).map(tag => (
+                  {allTags.filter(t => !selectedTags.find(s => s.id === t.id)).map(tag => (
                     <button
                       key={tag.id}
-                      onClick={() => { toggleTag(tag); setTagDropdown(false); }}
+                      onClick={() => { toggleTag(tag); setTagDropdown(false); setErrors(p => ({ ...p, tags: '' })); }}
                       className="w-full flex items-center gap-2 px-2 py-1.5 hover:bg-neutral-50 rounded-lg text-xs text-neutral-700 transition-colors text-left"
                     >
                       <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: tag.color }} />
@@ -254,20 +343,6 @@ export function CreatePostPage({ mode = 'create' }: CreatePostPageProps) {
               )}
             </div>
           </div>
-
-          {!coverUrl && (
-            <div className="card p-4">
-              <h3 className="text-xs font-semibold text-neutral-500 uppercase tracking-wider mb-3">Обложка</h3>
-              <input
-                type="url"
-                value={coverUrl}
-                onChange={e => setCoverUrl(e.target.value)}
-                placeholder="https://..."
-                className="input-field text-xs"
-              />
-              <p className="text-[11px] text-neutral-400 mt-1.5">Ссылка на изображение-обложку</p>
-            </div>
-          )}
 
           <div className="card p-4 bg-primary-50 border-primary-100">
             <h3 className="text-xs font-semibold text-primary-700 mb-2">Советы</h3>
